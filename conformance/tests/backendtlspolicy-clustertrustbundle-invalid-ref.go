@@ -35,7 +35,7 @@ func init() {
 
 var BackendTLSPolicyClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 	ShortName:   "BackendTLSPolicyClusterTrustBundleInvalidRef",
-	Description: "A BackendTLSPolicy that references a nonexistent ClusterTrustBundle should have the Accepted and ResolvedRefs status condition set False with appropriate reasons, and HTTP requests to a backend targeted by this policy should fail with a 5xx response.",
+	Description: "A BackendTLSPolicy that references a nonexistent ClusterTrustBundle should have the Accepted and ResolvedRefs status condition set False with appropriate reasons, and HTTP requests to a backend targeted by this policy should fail with a 5xx response until the bundle is created.",
 	Features: []features.FeatureName{
 		features.SupportGateway,
 		features.SupportHTTPRoute,
@@ -87,6 +87,25 @@ var BackendTLSPolicyClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 						StatusCodes: []int{500, 502, 503},
 					},
 				})
+		})
+
+		t.Run("Backend TLS recovers when the referenced ClusterTrustBundle is created", func(t *testing.T) {
+			mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-recovery-ca", "tls-checks-ca-certificate")
+			kubernetes.BackendTLSPolicyMustHaveCondition(t, suite.Client, suite.TimeoutConfig, policyNN, gwNN, metav1.Condition{
+				Type:   string(gatewayv1.PolicyConditionAccepted),
+				Status: metav1.ConditionTrue,
+				Reason: string(gatewayv1.PolicyReasonAccepted),
+			})
+			kubernetes.BackendTLSPolicyMustHaveCondition(t, suite.Client, suite.TimeoutConfig, policyNN, gwNN, metav1.Condition{
+				Type:   string(gatewayv1.BackendTLSPolicyConditionResolvedRefs),
+				Status: metav1.ConditionTrue,
+				Reason: string(gatewayv1.BackendTLSPolicyReasonResolvedRefs),
+			})
+			h.MakeRequestAndExpectEventuallyConsistentResponse(t, suite.RoundTripper, suite.TimeoutConfig, gwAddr, h.ExpectedResponse{
+				Namespace: ns,
+				Request:   h.Request{Host: serverStr, Path: "/backendtlspolicy-clustertrustbundle-invalid-ref"},
+				Response:  h.Response{StatusCodes: []int{200}},
+			})
 		})
 	},
 }

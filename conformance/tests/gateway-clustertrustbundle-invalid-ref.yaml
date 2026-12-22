@@ -2,6 +2,8 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: cluster-trust-bundle-invalid-ref
+  annotations:
+    gateway-api/skip-this-for-readiness: "true"
   namespace: gateway-conformance-infra
 spec:
   gatewayClassName: "{GATEWAY_CLASS_NAME}"
@@ -12,7 +14,7 @@ spec:
           caCertificateRefs:
           - group: certificates.k8s.io
             kind: ClusterTrustBundle
-            name: does-not-exist
+            name: gateway-recovery-ca
       perPort:
       - port: 80
         tls:

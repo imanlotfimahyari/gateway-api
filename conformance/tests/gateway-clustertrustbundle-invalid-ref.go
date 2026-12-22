@@ -38,7 +38,7 @@ func init() {
 
 var GatewayClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 	ShortName:   "GatewayClusterTrustBundleInvalidRef",
-	Description: "A Gateway frontend client certificate validation referencing a nonexistent ClusterTrustBundle should set the HTTPS listener's ResolvedRefs condition to False with reason InvalidCACertificateRef, and only impact HTTPS traffic",
+	Description: "A Gateway frontend client certificate validation referencing a nonexistent ClusterTrustBundle should set the HTTPS listener's ResolvedRefs condition to False with reason InvalidCACertificateRef, affect only HTTPS traffic, and recover when the bundle is created",
 	Features: []features.FeatureName{
 		features.SupportGateway,
 		features.SupportHTTPRoute,
@@ -128,6 +128,27 @@ var GatewayClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 			}
 			// send request to the second listener and validate that it is failing
 			tls.MakeTLSRequestAndExpectEventuallyConsistentFailureResponse(t, suite.RoundTripper, suite.TimeoutConfig, httpsAddr, serverCertPem, nil, nil, "example.org", expectedFailure)
+		})
+
+		t.Run("HTTPS recovers when the referenced ClusterTrustBundle is created", func(t *testing.T) {
+			mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "gateway-recovery-ca", "tls-checks-ca-certificate")
+			kubernetes.GatewayListenerMustHaveConditions(t, suite.Client, suite.TimeoutConfig, gwNN, "https", []metav1.Condition{
+				{Type: string(gatewayv1.ListenerConditionResolvedRefs), Status: metav1.ConditionTrue},
+				{Type: string(gatewayv1.ListenerConditionAccepted), Status: metav1.ConditionTrue},
+				{Type: string(gatewayv1.ListenerConditionProgrammed), Status: metav1.ConditionTrue},
+			})
+
+			clientCert, clientKey, err := kubernetes.GetTLSSecret(suite.Client, types.NamespacedName{Name: "tls-checks-client-certificate", Namespace: ns})
+			require.NoError(t, err)
+			require.NotEmpty(t, clientCert)
+			require.NotEmpty(t, clientKey)
+			expected := http.ExpectedResponse{
+				Request:   http.Request{Host: "example.org", Path: "/"},
+				Response:  http.Response{StatusCode: 200},
+				Backend:   confsuite.InfraBackendServiceNameV1,
+				Namespace: ns,
+			}
+			tls.MakeTLSRequestAndExpectEventuallyConsistentResponse(t, suite.RoundTripper, suite.TimeoutConfig, net.JoinHostPort(gwAddr, "443"), serverCertPem, clientCert, clientKey, "example.org", expected)
 		})
 	},
 }

@@ -47,7 +47,5 @@ spec:
     caCertificateRefs:
       - group: certificates.k8s.io
         kind: ClusterTrustBundle
-        # This ClusterTrustBundle is intentionally never created by the test
-        # suite, so the reference does not resolve.
-        name: "nonexistent-cluster-trust-bundle"
+        name: backendtlspolicy-recovery-ca
     hostname: "abc.example.com"
