@@ -50,11 +50,6 @@ var BackendTLSPolicyClusterTrustBundleGRPCRoute = confsuite.ConformanceTest{
 		routeNN := types.NamespacedName{Name: "backendtlspolicy-clustertrustbundle-grpcroute", Namespace: ns}
 		gwNN := types.NamespacedName{Name: "same-namespace", Namespace: ns}
 
-		// Build a ClusterTrustBundle from the CA certificate that signed the
-		// gRPC backend serving certificate and apply it. This exercises the
-		// ClusterTrustBundle reference feature rather than a ConfigMap.
-		mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-cluster-trust-bundle-grpcroute", "tls-checks-ca-certificate")
-
 		kubernetes.NamespacesMustBeReady(t, suite.Client, suite.TimeoutConfig, []string{ns})
 
 		gwAddr := kubernetes.GatewayAndRoutesMustBeAccepted(t, suite.Client, suite.TimeoutConfig, suite.ControllerName, kubernetes.NewGatewayRef(gwNN), &gatewayv1.GRPCRoute{}, true, routeNN)
@@ -75,7 +70,7 @@ var BackendTLSPolicyClusterTrustBundleGRPCRoute = confsuite.ConformanceTest{
 			kubernetes.BackendTLSPolicyMustHaveCondition(t, suite.Client, suite.TimeoutConfig, policyNN, gwNN, policyCond)
 			kubernetes.BackendTLSPolicyMustHaveCondition(t, suite.Client, suite.TimeoutConfig, policyNN, gwNN, resolvedRefsCond)
 
-			grpc.MakeRequestAndExpectEventuallyConsistentResponse(t, nil, suite.TimeoutConfig, gwAddr,
+			grpc.MakeRequestAndExpectEventuallyConsistentResponse(t, suite.GRPCClient, suite.TimeoutConfig, gwAddr,
 				grpc.ExpectedResponse{
 					EchoRequest: &pb.EchoRequest{},
 					RequestMetadata: &grpc.RequestMetadata{

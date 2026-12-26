@@ -19,10 +19,8 @@ package tests
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	client "sigs.k8s.io/controller-runtime/pkg/client"
 
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	h "sigs.k8s.io/gateway-api/conformance/utils/http"
@@ -33,19 +31,6 @@ import (
 
 func init() {
 	ConformanceTests = append(ConformanceTests, BackendTLSPolicyClusterTrustBundle)
-}
-
-// mustApplyClusterTrustBundleFromCAConfigMap creates a ClusterTrustBundle named ctbName holding
-// the ca.crt of the CA ConfigMap caConfigMapName and registers it for cleanup.
-// ClusterTrustBundles are cluster-scoped, so conformance runners need cluster-wide
-// create/delete RBAC on clustertrustbundles; without it this fails with an opaque 403.
-func mustApplyClusterTrustBundleFromCAConfigMap(t *testing.T, suite *confsuite.ConformanceTestSuite, ctbName, caConfigMapName string) {
-	data, err := kubernetes.GetConfigMapData(suite.Client, suite.TimeoutConfig,
-		types.NamespacedName{Name: caConfigMapName, Namespace: confsuite.InfrastructureNamespace})
-	require.NoError(t, err, "error reading CA ConfigMap")
-	require.NotEmpty(t, data["ca.crt"], "missing ca.crt in CA ConfigMap")
-	bundle := kubernetes.MustCreateClusterTrustBundle(ctbName, data["ca.crt"])
-	suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, []client.Object{bundle}, suite.CleanupTestResources)
 }
 
 var BackendTLSPolicyClusterTrustBundle = confsuite.ConformanceTest{
@@ -63,17 +48,6 @@ var BackendTLSPolicyClusterTrustBundle = confsuite.ConformanceTest{
 		ns := confsuite.InfrastructureNamespace
 		routeNN := types.NamespacedName{Name: "backendtlspolicy-clustertrustbundle-test", Namespace: ns}
 		gwNN := types.NamespacedName{Name: "same-namespace", Namespace: ns}
-
-		// Build a ClusterTrustBundle from the CA certificate that signed the
-		// tls-backend serving certificate and apply it. This exercises the
-		// ClusterTrustBundle reference feature rather than a ConfigMap.
-		// The bundles must exist before the Gateway is reconciled: on some
-		// implementations the Gateway never becomes ready otherwise.
-		mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-cluster-trust-bundle", "tls-checks-ca-certificate")
-
-		// A second bundle built from an unrelated CA, used to exercise the
-		// untrusted trust anchor case.
-		mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-cluster-trust-bundle-mismatch", "mismatch-ca-certificate")
 
 		kubernetes.NamespacesMustBeReady(t, suite.Client, suite.TimeoutConfig, []string{ns})
 

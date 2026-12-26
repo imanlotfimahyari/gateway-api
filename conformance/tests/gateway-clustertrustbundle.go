@@ -50,13 +50,6 @@ var GatewayClusterTrustBundle = confsuite.ConformanceTest{
 		routeNN := types.NamespacedName{Name: "cluster-trust-bundle-test", Namespace: ns}
 		gwNN := types.NamespacedName{Name: "cluster-trust-bundle", Namespace: ns}
 
-		// Build a ClusterTrustBundle from the CA certificate that signed the
-		// client certificate and apply it. This exercises the
-		// ClusterTrustBundle reference feature rather than a ConfigMap.
-		// The bundle must exist before the Gateway is reconciled: on some
-		// implementations the Gateway never becomes ready otherwise.
-		mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "gateway-cluster-trust-bundle", "tls-checks-ca-certificate")
-
 		kubernetes.NamespacesMustBeReady(t, suite.Client, suite.TimeoutConfig, []string{ns})
 
 		routeNNs := []types.NamespacedName{routeNN}

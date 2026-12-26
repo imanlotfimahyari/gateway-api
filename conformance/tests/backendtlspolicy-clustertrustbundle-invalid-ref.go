@@ -90,7 +90,7 @@ var BackendTLSPolicyClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 		})
 
 		t.Run("Backend TLS recovers when the referenced ClusterTrustBundle is created", func(t *testing.T) {
-			mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-recovery-ca", "tls-checks-ca-certificate")
+			suite.MustApplyMissingClusterTrustBundle(t, "backendtlspolicy-recovery-ca")
 			kubernetes.BackendTLSPolicyMustHaveCondition(t, suite.Client, suite.TimeoutConfig, policyNN, gwNN, metav1.Condition{
 				Type:   string(gatewayv1.PolicyConditionAccepted),
 				Status: metav1.ConditionTrue,

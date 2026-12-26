@@ -54,10 +54,6 @@ var BackendTLSPolicyClusterTrustBundleTLSRouteTerminate = confsuite.ConformanceT
 		expectedBackendName := "tcp-backend"
 		expectedBackendHostname := "abc.example.com"
 
-		// Build a ClusterTrustBundle from the CA certificate that signed the
-		// backend serving certificate and apply it.
-		mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "backendtlspolicy-cluster-trust-bundle-tlsroute", "tls-checks-ca-certificate")
-
 		kubernetes.NamespacesMustBeReady(t, suite.Client, suite.TimeoutConfig, []string{ns})
 
 		gwAddr, hostnames := kubernetes.GatewayAndTLSRoutesMustBeAccepted(t, suite.Client, suite.TimeoutConfig, suite.ControllerName, kubernetes.NewGatewayRef(gwNN), routeNN)

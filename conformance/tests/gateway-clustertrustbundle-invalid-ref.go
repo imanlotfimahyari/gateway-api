@@ -131,7 +131,7 @@ var GatewayClusterTrustBundleInvalidRef = confsuite.ConformanceTest{
 		})
 
 		t.Run("HTTPS recovers when the referenced ClusterTrustBundle is created", func(t *testing.T) {
-			mustApplyClusterTrustBundleFromCAConfigMap(t, suite, "gateway-recovery-ca", "tls-checks-ca-certificate")
+			suite.MustApplyMissingClusterTrustBundle(t, "gateway-recovery-ca")
 			kubernetes.GatewayListenerMustHaveConditions(t, suite.Client, suite.TimeoutConfig, gwNN, "https", []metav1.Condition{
 				{Type: string(gatewayv1.ListenerConditionResolvedRefs), Status: metav1.ConditionTrue},
 				{Type: string(gatewayv1.ListenerConditionAccepted), Status: metav1.ConditionTrue},
