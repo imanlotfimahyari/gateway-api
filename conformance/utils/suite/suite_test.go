@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	xnetws "golang.org/x/net/websocket"
+	certificatesv1 "k8s.io/api/certificates/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -33,6 +34,7 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	xmeshv1alpha1 "sigs.k8s.io/gateway-api/apisx/v1alpha1"
 	confv1 "sigs.k8s.io/gateway-api/conformance/apis/v1"
+	"sigs.k8s.io/gateway-api/conformance/utils/config"
 	"sigs.k8s.io/gateway-api/conformance/utils/websocket"
 	"sigs.k8s.io/gateway-api/pkg/consts"
 	"sigs.k8s.io/gateway-api/pkg/features"
@@ -831,4 +833,43 @@ func TestSuiteRunSkipsProvisionalTests(t *testing.T) {
 			assert.Equal(t, tc.wantResult, suite.results[test.ShortName].result)
 		})
 	}
+}
+
+func TestClusterTrustBundleLifecycle(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build()
+	suite := ConformanceTestSuite{
+		Client:               c,
+		TimeoutConfig:        config.DefaultTimeoutConfig(),
+		Cleanup:              true,
+		CleanupTestResources: true,
+		tlsChecksCA:          "trusted",
+	}
+	bundles := func(t *testing.T) map[string]string {
+		t.Helper()
+		var list certificatesv1.ClusterTrustBundleList
+		require.NoError(t, c.List(t.Context(), &list))
+		result := make(map[string]string)
+		for _, bundle := range list.Items {
+			result[bundle.Name] = bundle.Spec.TrustBundle
+		}
+		return result
+	}
+
+	t.Run("suite", func(t *testing.T) {
+		suite.setupClusterTrustBundles(t, "unrelated")
+		base := bundles(t)
+		require.Equal(t, map[string]string{
+			"gateway-cluster-trust-bundle":                    "trusted",
+			"backendtlspolicy-cluster-trust-bundle":           "trusted",
+			"backendtlspolicy-cluster-trust-bundle-grpcroute": "trusted",
+			"backendtlspolicy-cluster-trust-bundle-tlsroute":  "trusted",
+			"backendtlspolicy-cluster-trust-bundle-mismatch":  "unrelated",
+		}, base)
+		t.Run("recovery", func(t *testing.T) {
+			suite.MustApplyMissingClusterTrustBundle(t, "recovery")
+			require.Equal(t, "trusted", bundles(t)["recovery"])
+		})
+		require.Equal(t, base, bundles(t))
+	})
+	require.Empty(t, bundles(t))
 }

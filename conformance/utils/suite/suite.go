@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	certificatesv1 "k8s.io/api/certificates/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -83,6 +84,9 @@ type ConformanceTestSuite struct {
 	ManifestFS               []fs.FS
 	UsableNetworkAddresses   []gatewayv1.GatewaySpecAddress
 	UnusableNetworkAddresses []gatewayv1.GatewaySpecAddress
+
+	// CA used to create missing bundles after checking invalid references.
+	tlsChecksCA string
 
 	// If SupportedFeatures are automatically determined from GWC Status.
 	// This will be required to report in future iterations as the passing
@@ -360,6 +364,29 @@ const (
 	testSuiteUserAgentPrefix = "gateway-api-conformance.test"
 )
 
+// Create the shared trust anchors before the test manifests are reconciled.
+// The invalid-reference tests create their own bundles later.
+func (suite *ConformanceTestSuite) setupClusterTrustBundles(t *testing.T, mismatchCA string) {
+	t.Helper()
+	require.NoError(t, certificatesv1.AddToScheme(suite.Client.Scheme()))
+	bundles := []client.Object{
+		kubernetes.MustCreateClusterTrustBundle("gateway-cluster-trust-bundle", suite.tlsChecksCA),
+		kubernetes.MustCreateClusterTrustBundle("backendtlspolicy-cluster-trust-bundle", suite.tlsChecksCA),
+		kubernetes.MustCreateClusterTrustBundle("backendtlspolicy-cluster-trust-bundle-grpcroute", suite.tlsChecksCA),
+		kubernetes.MustCreateClusterTrustBundle("backendtlspolicy-cluster-trust-bundle-tlsroute", suite.tlsChecksCA),
+		kubernetes.MustCreateClusterTrustBundle("backendtlspolicy-cluster-trust-bundle-mismatch", mismatchCA),
+	}
+	suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, bundles, suite.Cleanup)
+}
+
+// MustApplyMissingClusterTrustBundle creates a test-scoped trust anchor for a previously unresolved reference.
+func (suite *ConformanceTestSuite) MustApplyMissingClusterTrustBundle(t *testing.T, name string) {
+	t.Helper()
+	require.NotEmpty(t, suite.tlsChecksCA)
+	bundle := kubernetes.MustCreateClusterTrustBundle(name, suite.tlsChecksCA)
+	suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, []client.Object{bundle}, suite.CleanupTestResources)
+}
+
 // Setup ensures the base resources required for conformance tests are installed
 // in the cluster. It also ensures that all relevant resources are ready.
 func (suite *ConformanceTestSuite) Setup(t *testing.T, tests []ConformanceTest) {
@@ -369,6 +396,7 @@ func (suite *ConformanceTestSuite) Setup(t *testing.T, tests []ConformanceTest) 
 
 	supportsGateway := suite.SupportedFeatures.Has(features.SupportGateway)
 	supportsMesh := suite.SupportedFeatures.Has(features.SupportMesh)
+	supportsBundles := suite.SupportedFeatures.Has(features.SupportClusterTrustBundle)
 
 	if suite.RunTest != "" {
 		idx := slices.IndexFunc(tests, func(t ConformanceTest) bool {
@@ -382,6 +410,7 @@ func (suite *ConformanceTestSuite) Setup(t *testing.T, tests []ConformanceTest) 
 		test := tests[idx]
 		supportsGateway = supportsGateway || slices.Contains(test.Features, features.SupportGateway)
 		supportsMesh = supportsMesh || slices.Contains(test.Features, features.SupportMesh)
+		supportsBundles = slices.Contains(test.Features, features.SupportClusterTrustBundle)
 	}
 
 	if supportsGateway {
@@ -414,6 +443,9 @@ func (suite *ConformanceTestSuite) Setup(t *testing.T, tests []ConformanceTest) 
 
 		caConfigMap, ca, caPrivKey = kubernetes.MustCreateCACertConfigMap(t, InfrastructureNamespace, "tls-checks-ca-certificate")
 		suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, []client.Object{caConfigMap}, suite.Cleanup)
+		if supportsBundles {
+			suite.tlsChecksCA = caConfigMap.Data["ca.crt"]
+		}
 		secret = kubernetes.MustCreateCASignedCertSecret(t, InfrastructureNamespace, "tls-checks-certificate", []string{"abc.example.com", "spiffe://abc.example.com/test-identity", "other.example.com"}, ca, caPrivKey)
 		suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, []client.Object{secret}, suite.Cleanup)
 		secret = kubernetes.MustCreateCASignedClientCertSecret(t, InfrastructureNamespace, "tls-checks-client-certificate", ca, caPrivKey)
@@ -432,6 +464,10 @@ func (suite *ConformanceTestSuite) Setup(t *testing.T, tests []ConformanceTest) 
 		// The following CA certificate is used for BackendTLSPolicy testing to intentionally force TLS validation to fail.
 		caConfigMap, _, _ = kubernetes.MustCreateCACertConfigMap(t, InfrastructureNamespace, "mismatch-ca-certificate")
 		suite.Applier.MustApplyObjectsWithCleanup(t, suite.Client, suite.TimeoutConfig, []client.Object{caConfigMap}, suite.Cleanup)
+
+		if supportsBundles {
+			suite.setupClusterTrustBundles(t, caConfigMap.Data["ca.crt"])
+		}
 
 		tlog.Logf(t, "Test Setup: Ensuring Gateways and Pods from base manifests are ready")
 		namespaces := []string{
